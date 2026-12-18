@@ -56,34 +56,47 @@
 
 @media (max-width: 1024px){
     .sidebar{
-        width: 200px;
-    }
-
-    .sidebar-option p{
-        display: none;
+        width: 210px;
     }
 }
 
-@media (max-width: 700px){
+@media (max-width: 900px){
     .sidebar{
         width: 100%;
-        margin: 0 4%;
+        margin: 0;
+        padding: 10px;
         min-height: auto;
         position: static;
+        border-radius: 18px;
     }
 
     .sidebar-options{
-        flex-direction: row;
-        flex-wrap: wrap;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
     }
 
     .sidebar-option{
-        flex: 1 1 30%;
         justify-content: center;
+        padding: 10px 12px;
+        gap: 8px;
+        border-radius: 14px;
     }
 
     .sidebar-option p{
         display: block;
         font-size: 13px;
+        white-space: nowrap;
+    }
+}
+
+@media (max-width: 600px){
+    .sidebar-options{
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .sidebar-option{
+        justify-content: flex-start;
+        padding: 10px 12px;
     }
 }

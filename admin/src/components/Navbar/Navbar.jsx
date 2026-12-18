@@ -8,7 +8,7 @@ const Navbar = () => {
           <img className='logo' src={assets.logo} alt="" />
           <div>
             <p className="navbar-title">Feasto Admin</p>
-            <span className="navbar-subtitle">Command Center &amp; Fleet Operations</span>
+            <span className="navbar-subtitle">Command Center &amp; Order Operations</span>
           </div>
         </div>
         <div className="navbar-right">
