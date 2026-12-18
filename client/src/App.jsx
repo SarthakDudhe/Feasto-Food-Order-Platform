@@ -14,13 +14,6 @@ const MyOrder = lazy(() => import('./pages/MyOrder/MyOrder'))
 const TrackOrder = lazy(() => import('./pages/TrackOrder/TrackOrder'))
 const HealthPlanner = lazy(() => import('./pages/HealthPlanner/HealthPlanner'))
 
-const RedirectToRider = ({ path = "" }) => {
-  useEffect(() => {
-    window.location.href = `https://rider-sigma-tawny.vercel.app${path}`;
-  }, [path]);
-  return null;
-};
-
 function App() {
   const [showLogin, setShowLogin] = useState(false)
 
@@ -75,9 +68,6 @@ function App() {
             <Route path='/verify' element={<Verify />} />
             <Route path='/myorders' element={<MyOrder />} />
             <Route path='/track-order/:orderId' element={<TrackOrder />} />
-            <Route path='/rider-signup' element={<RedirectToRider path="/register" />} />
-            <Route path='/rider' element={<RedirectToRider path="/login" />} />
-            <Route path='/rider-dashboard' element={<RedirectToRider path="/" />} />
           </Routes>
         </Suspense>
       </div>

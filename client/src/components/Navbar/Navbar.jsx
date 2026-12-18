@@ -10,7 +10,6 @@ const Navbar = ({setShowLogin}) => {
 const [menu,setMenu] = useState("home");
 const [isMobileOpen, setIsMobileOpen] = useState(false);
 const {getTotalCartAmount,token,setToken} = useContext(StoreContext)
-const riderToken = localStorage.getItem("riderToken");
 const navigate = useNavigate();
 
 const logout = () =>{
