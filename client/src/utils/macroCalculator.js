@@ -135,6 +135,38 @@ export const getHealthySwapsForItem = (item) => {
   return swaps;
 };
 
+const EXCLUDED_HEALTH_CATEGORIES = new Set([
+  "desert",
+  "deserts",
+  "dessert",
+  "desserts",
+  "cake",
+  "cakes"
+]);
+
+const EXCLUDED_HEALTH_KEYWORDS = [
+  "ice cream",
+  "cake",
+  "cupcake",
+  "pastry",
+  "brownie",
+  "dessert"
+];
+
+/**
+ * Excludes desserts, cakes, and ice cream items from the Health & Macros planner
+ */
+const isHealthyMenuOption = (item) => {
+  if (!item) return false;
+  const category = (item.category || "").trim().toLowerCase();
+  if (EXCLUDED_HEALTH_CATEGORIES.has(category)) return false;
+
+  const name = (item.name || "").trim().toLowerCase();
+  if (EXCLUDED_HEALTH_KEYWORDS.some((kw) => name.includes(kw))) return false;
+
+  return true;
+};
+
 /**
  * Filter food items by target macro preset or custom ranges
  */
@@ -142,6 +174,7 @@ export const filterFoodByMacros = (foodList, filters) => {
   if (!foodList || !Array.isArray(foodList)) return [];
 
   return foodList
+    .filter(isHealthyMenuOption)
     .map(getEnrichedMacroItem)
     .filter((item) => {
       if (filters.preset === "high-protein" && item.protein < 22) return false;
@@ -161,7 +194,7 @@ export const filterFoodByMacros = (foodList, filters) => {
  * Generates an AI Combo Meal matching a calorie/protein target
  */
 export const generateAIMealCombo = (foodList, targetCalories = 600, targetProtein = 35) => {
-  const enriched = (foodList || []).map(getEnrichedMacroItem);
+  const enriched = (foodList || []).filter(isHealthyMenuOption).map(getEnrichedMacroItem);
   if (enriched.length === 0) return null;
 
   let bestCombo = null;
