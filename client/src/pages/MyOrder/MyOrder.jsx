@@ -15,7 +15,10 @@ const fetchOrders = async () => {
     try {
         const response = await axios.post(url+"/api/order/userOrders",{},{headers:{token}})
         if (response.data && response.data.success && response.data.data) {
-            setData(response.data.data)
+            const sortedOrders = [...response.data.data].sort(
+                (a, b) => new Date(b.date || 0) - new Date(a.date || 0)
+            );
+            setData(sortedOrders)
         } else {
             setData([])
         }

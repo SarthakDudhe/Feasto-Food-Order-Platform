@@ -181,7 +181,7 @@ const verifyOrder = async (req,res) => {
 //User Orders for Frontend
 const userOrders = async (req,res) => {
     try {
-        const orders = await orderModel.find({userId:req.body.userId})
+        const orders = await orderModel.find({userId:req.body.userId}).sort({ date: -1, _id: -1 })
         await Promise.all(orders.map((o) => syncSingleOrderLifecycle(o)));
         res.json({success:true,data:orders})
     } catch (error) {
