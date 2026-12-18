@@ -377,13 +377,15 @@ const Order = ({url}) => {
 
                 <div className="checklist-items-grid">
                   {selectedOrder.items.map((item, idx) => {
-                    const isChecked = !!checkedItems[`${selectedOrder._id}_${idx}`];
+                    const isDelivered = selectedOrder.status === "Delivered";
+                    const isChecked = isDelivered || !!checkedItems[`${selectedOrder._id}_${idx}`];
                     return (
                       <label key={idx} className={`checklist-item-wrapper ${isChecked ? "checked" : ""}`}>
                         <input
                           type="checkbox"
                           checked={isChecked}
-                          onChange={() => toggleItemCheck(selectedOrder._id, idx)}
+                          disabled={isDelivered}
+                          onChange={() => !isDelivered && toggleItemCheck(selectedOrder._id, idx)}
                           className="checklist-checkbox-input"
                         />
                         <div className="custom-checkbox-face">
