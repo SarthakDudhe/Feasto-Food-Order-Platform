@@ -2,19 +2,17 @@
   "name": "feasto-food-delivery-platform",
   "version": "1.2.0",
   "private": true,
-  "description": "Enterprise Full-Stack Food Delivery Ecosystem, Real-Time Rider Logistics Stream, Gemini AI Recipe Assistant & Operations Workspace.",
+  "description": "Enterprise Full-Stack Food Delivery Ecosystem, Gemini AI Recipe Assistant & Operations Workspace.",
   "scripts": {
     "server": "npm --prefix server run server",
     "client": "npm --prefix client run dev",
     "admin": "npm --prefix admin run dev",
-    "rider": "npm --prefix rider run dev",
-    "install:all": "npm install --prefix server && npm install --prefix client && npm install --prefix admin && npm install --prefix rider"
+    "install:all": "npm install --prefix server && npm install --prefix client && npm install --prefix admin"
   },
   "keywords": [
     "food-delivery",
     "react19",
     "express5",
-    "socket.io",
     "maplibre",
     "stripe",
     "gemini-ai",
