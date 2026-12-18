@@ -9,6 +9,8 @@
  * OSRM Demo server: https://router.project-osrm.org
  */
 
+import { haversineDistanceKm } from "./geocode";
+
 const OSRM_BASE = "https://router.project-osrm.org/route/v1/driving";
 
 /**
@@ -78,17 +80,43 @@ export async function fetchETA(from, to) {
 }
 
 /**
- * Fetch both geometry AND eta in a single parallel call.
+ * Fetch both geometry AND eta in a single OSRM call, with Haversine fallback.
  * Convenience wrapper used by DeliveryMap.
  *
  * @param {[number, number]} from
  * @param {[number, number]} to
- * @returns {Promise<{ geometry: Object | null, eta: { etaMinutes, distanceKm } | null }>}
+ * @returns {Promise<{ geometry: Object, eta: { etaMinutes: number, distanceKm: number } }>}
  */
 export async function fetchRouteWithETA(from, to) {
-  const [geometry, eta] = await Promise.all([
-    fetchRouteGeometry(from, to),
-    fetchETA(from, to),
-  ]);
-  return { geometry, eta };
+  try {
+    const url = `${OSRM_BASE}/${from[0]},${from[1]};${to[0]},${to[1]}?overview=full&geometries=geojson`;
+    const res = await fetch(url);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.code === "Ok" && data.routes && data.routes[0]) {
+        const route = data.routes[0];
+        return {
+          geometry: route.geometry,
+          eta: {
+            etaMinutes: Math.max(1, Math.ceil(route.duration / 60)),
+            distanceKm: Math.max(0.1, Math.round(route.distance / 100) / 10),
+          },
+        };
+      }
+    }
+  } catch (err) {
+    console.warn("[Feasto Routing] fetchRouteWithETA failed, using fallback:", err.message);
+  }
+
+  const distKm = Math.max(0.2, Math.round(haversineDistanceKm(from, to) * 10) / 10);
+  return {
+    geometry: {
+      type: "LineString",
+      coordinates: [from, to],
+    },
+    eta: {
+      etaMinutes: Math.max(2, Math.ceil((distKm / 25) * 60)),
+      distanceKm: distKm,
+    },
+  };
 }

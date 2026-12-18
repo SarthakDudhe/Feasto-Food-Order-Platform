@@ -18,51 +18,31 @@
  * const coords = await geocodeAddress(order.address);
  * // => [72.8777, 19.0760]
  */
-export async function geocodeAddress(addressObj, country = "India") {
+export async function geocodeAddress(addressObj, defaultCountry = "India") {
   try {
-    const parts = [
-      addressObj.street,
-      addressObj.city,
-      addressObj.state,
-      addressObj.pincode,
-      country,
-    ].filter(Boolean);
+    if (!addressObj) return null;
+    const country = (addressObj.country || defaultCountry || "India").trim();
 
-    if (parts.length === 0) return null;
+    const candidates = [
+      [addressObj.street, addressObj.city, addressObj.state, addressObj.pincode, country],
+      [addressObj.city, addressObj.state, addressObj.pincode, country],
+      [addressObj.city, addressObj.state, country],
+      [addressObj.pincode, country],
+    ]
+      .map((parts) => parts.filter(Boolean).join(", ").trim())
+      .filter((q, idx, arr) => q.length > 0 && arr.indexOf(q) === idx);
 
-    const query = parts.join(", ");
-    const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
-      query
-    )}&format=json&limit=1&addressdetails=0`;
+    for (const query of candidates) {
+      const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
+        query
+      )}&format=json&limit=1&addressdetails=0`;
 
-    const res = await fetch(url, {
-      headers: {
-        // Nominatim requires a descriptive User-Agent — use your app name
-        "User-Agent": "Feasto-FoodDelivery/1.0 (contact@feasto.app)",
-      },
-    });
+      const res = await fetch(url);
+      if (!res.ok) continue;
 
-    if (!res.ok) return null;
-
-    const data = await res.json();
-
-    if (data && data.length > 0) {
-      return [parseFloat(data[0].lon), parseFloat(data[0].lat)];
-    }
-
-    // Fallback: try with just city + state if full address fails
-    if (addressObj.city && addressObj.state) {
-      const fallbackUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
-        `${addressObj.city}, ${addressObj.state}, ${country}`
-      )}&format=json&limit=1`;
-
-      const fallbackRes = await fetch(fallbackUrl, {
-        headers: { "User-Agent": "Feasto-FoodDelivery/1.0" },
-      });
-
-      const fallbackData = await fallbackRes.json();
-      if (fallbackData && fallbackData.length > 0) {
-        return [parseFloat(fallbackData[0].lon), parseFloat(fallbackData[0].lat)];
+      const data = await res.json();
+      if (data && data.length > 0) {
+        return [parseFloat(data[0].lon), parseFloat(data[0].lat)];
       }
     }
 
