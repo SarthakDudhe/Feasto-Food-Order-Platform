@@ -1,9 +1,8 @@
-import React, { useContext, useEffect, useState, useRef } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import axios from "axios";
 import { StoreContext } from "../../context/StoreContext";
 import DeliveryMap from "../../components/DeliveryMap/DeliveryMap";
-import io from "socket.io-client";
 import "./TrackOrder.css";
 
 export default function TrackOrder() {
@@ -17,131 +16,12 @@ export default function TrackOrder() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [pollCount, setPollCount] = useState(0);
 
-  const [showChatModal, setShowChatModal] = useState(false);
-  const [chatMessages, setChatMessages] = useState([]);
-  const [inputMsg, setInputMsg] = useState("");
-  const chatBottomRef = useRef(null);
-
   // Rating State
   const [showRatingModal, setShowRatingModal] = useState(false);
   const [rating, setRating] = useState(0);
   const [hoverRating, setHoverRating] = useState(0);
   const [feedbackChip, setFeedbackChip] = useState("");
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
-  const [showReportModal, setShowReportModal] = useState(false);
-  
-  // Socket ref to avoid re-creation
-  const socketRef = useRef(null);
-  const [isSocketConnected, setIsSocketConnected] = useState(false);
-
-  useEffect(() => {
-    if (!url || !orderId) return;
-
-    const socket = io(url, {
-      transports: ["websocket", "polling"],
-      reconnectionAttempts: 10,
-    });
-    socketRef.current = socket;
-
-    socket.on("connect", () => {
-      console.log("[Customer Chat] Connected to socket, joining room:", orderId);
-      setIsSocketConnected(true);
-      socket.emit("join_order_room", String(orderId));
-    });
-
-    socket.on("disconnect", () => {
-      setIsSocketConnected(false);
-    });
-
-    const handleMessage = (data) => {
-      if (data && String(data.orderId) === String(orderId)) {
-        setChatMessages((prev) => {
-          // Prevent duplicates if received via both room and broadcast fallback
-          const isDuplicate = prev.some(
-            (m) =>
-              m.text === data.text &&
-              m.sender === data.sender &&
-              Math.abs(new Date(m.timestamp) - new Date(data.timestamp)) < 1500
-          );
-          if (isDuplicate) return prev;
-          return [...prev, data];
-        });
-      }
-    };
-
-    socket.on("receive_message", handleMessage);
-    socket.on(`receive_message_${orderId}`, handleMessage);
-
-    // Live dynamic Order Status transitions (Processing -> Out for Delivery -> Delivered)
-    const handleStatusUpdate = (data) => {
-      if (data && String(data.orderId) === String(orderId)) {
-        console.log("[Customer TrackOrder] Live status transition:", data.status);
-        setOrder((prev) => (prev ? { ...prev, status: data.status } : prev));
-        if (data.status === "Delivered") {
-          setShowRatingModal(true);
-        }
-      }
-    };
-
-    socket.on("order_status_update", handleStatusUpdate);
-    socket.on(`order_status_${orderId}`, handleStatusUpdate);
-
-    // Live Rider Assignment update
-    const handleRiderAssigned = (data) => {
-      if (data && String(data.orderId) === String(orderId)) {
-        console.log("[Customer TrackOrder] Live rider assigned:", data.riderName);
-        setOrder((prev) => (prev ? { ...prev, ...data } : prev));
-      }
-    };
-
-    socket.on("order_rider_assigned", handleRiderAssigned);
-    socket.on(`order_rider_${orderId}`, handleRiderAssigned);
-
-    return () => {
-      socket.off("receive_message", handleMessage);
-      socket.off(`receive_message_${orderId}`, handleMessage);
-      socket.off("order_status_update", handleStatusUpdate);
-      socket.off(`order_status_${orderId}`, handleStatusUpdate);
-      socket.off("order_rider_assigned", handleRiderAssigned);
-      socket.off(`order_rider_${orderId}`, handleRiderAssigned);
-      socket.disconnect();
-    };
-  }, [url, orderId]);
-
-  // Auto-scroll chat to bottom
-  useEffect(() => {
-    if (showChatModal) {
-      chatBottomRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [chatMessages, showChatModal]);
-
-  const sendChatMessage = async (textToSend) => {
-    const msgText = textToSend || inputMsg;
-    if (!msgText || !msgText.trim()) return;
-
-    const messageData = {
-      orderId,
-      sender: "Customer",
-      text: msgText.trim(),
-      timestamp: new Date()
-    };
-
-    // Update local immediately
-    setChatMessages((prev) => [...prev, messageData]);
-    setInputMsg("");
-
-    // Emit via socket
-    if (socketRef.current) {
-      socketRef.current.emit("send_message", messageData);
-    }
-
-    // Save to DB
-    try {
-      await axios.post(`${url}/api/order/chat`, messageData, { headers: { token } });
-    } catch (err) {
-      console.error("Failed to save chat message", err);
-    }
-  };
 
   // Status mapping to indices
   const getStatusIndex = (status) => {
@@ -169,16 +49,10 @@ export default function TrackOrder() {
       );
       if (response.data.success) {
         setOrder(response.data.data);
-        if (response.data.data.chat) {
-          setChatMessages(response.data.data.chat);
-        }
         if (response.data.data.status === "Delivered" && !response.data.data.isRated) {
           setShowRatingModal(true);
         } else {
           setShowRatingModal(false);
-        }
-        if (socketRef.current) {
-          socketRef.current.emit("join_order_room", orderId);
         }
         setError("");
       } else {
@@ -230,27 +104,6 @@ export default function TrackOrder() {
       if (response.data.success) {
         setShowRatingModal(false);
         setOrder((prev) => (prev ? { ...prev, isRated: true } : prev));
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsSubmittingReview(false);
-    }
-  };
-
-  const submitReport = async () => {
-    if (!feedbackChip) return;
-    setIsSubmittingReview(true);
-    try {
-      // Send a 1-star review implicitly to trigger misconduct escalation
-      const response = await axios.post(url + "/api/order/submit-review", {
-        orderId,
-        rating: 1, 
-        feedback: feedbackChip
-      }, { headers: { token } });
-      if (response.data.success) {
-        setShowReportModal(false);
-        setFeedbackChip("");
       }
     } catch (err) {
       console.error(err);
@@ -341,11 +194,6 @@ export default function TrackOrder() {
           <p className="order-time-stamp">
             Placed on {new Date(order.date).toLocaleDateString()} at {new Date(order.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </p>
-          {order.deliveryOtp && (
-            <div className="otp-badge" style={{marginTop: "10px", display: "inline-block", background: "#ffeae5", color: "#ff5a3d", padding: "6px 12px", borderRadius: "8px", fontWeight: "bold"}}>
-              Delivery OTP: <span style={{fontSize: "20px", letterSpacing: "2px"}}>{order.deliveryOtp}</span>
-            </div>
-          )}
         </div>
         <div className="banner-right">
           <button
@@ -471,26 +319,8 @@ export default function TrackOrder() {
                 </div>
                 <div className="rider-details">
                   <h4>{order.riderName}</h4>
-                  <p>Accredited Feasto Fleet Partner</p>
+                  <p>Assigned Delivery Partner</p>
                 </div>
-              </div>
-              <div className="rider-actions">
-                <button
-                  onClick={() => setShowChatModal(true)}
-                  className="rider-contact-btn inapp-chat"
-                >
-                  💬 Chat with Rider
-                </button>
-                <button
-                  onClick={() => {
-                    setFeedbackChip("");
-                    setShowReportModal(true);
-                  }}
-                  className="rider-contact-btn inapp-chat"
-                  style={{ background: 'transparent', border: '1px solid #ff5a3d', color: '#ff5a3d', marginTop: '8px' }}
-                >
-                  🚨 Report Issue
-                </button>
               </div>
             </div>
           )}
@@ -503,72 +333,6 @@ export default function TrackOrder() {
         </div>
       </div>
 
-      {/* 💬 In-App Interactive Rider Chat Drawer / Modal */}
-      {showChatModal && (
-        <div className="inapp-chat-overlay" onClick={() => setShowChatModal(false)}>
-          <div className="inapp-chat-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="inapp-chat-header">
-              <div className="rider-chat-header-info">
-                <div className="rider-avatar-small">🛵</div>
-                <div>
-                  <h4 style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                    {order.riderName || "Delivery Partner"}
-                    <span
-                      style={{
-                        fontSize: "10px",
-                        fontWeight: "600",
-                        padding: "1px 6px",
-                        borderRadius: "8px",
-                        background: isSocketConnected ? "#dcfce7" : "#fee2e2",
-                        color: isSocketConnected ? "#15803d" : "#b91c1c",
-                      }}
-                    >
-                      {isSocketConnected ? "● Live" : "○ Offline"}
-                    </span>
-                  </h4>
-                  <span className="rider-status-online">🟢 Active in transit</span>
-                </div>
-              </div>
-              <button className="chat-close-btn" onClick={() => setShowChatModal(false)}>✕</button>
-            </div>
-
-            <div className="inapp-chat-body">
-              {chatMessages.map((msg, idx) => (
-                <div key={idx} className={`chat-bubble-row ${msg.sender === "Customer" ? "user" : "rider"}`}>
-                  <div className="chat-bubble">
-                    <p>{msg.text}</p>
-                    <span className="chat-time">{new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                  </div>
-                </div>
-              ))}
-              <div ref={chatBottomRef} />
-            </div>
-
-            {/* Quick action preset chips */}
-            <div className="chat-preset-chips">
-              <button onClick={() => sendChatMessage("Please leave the food packet at door 🚪")}>
-                🚪 Leave at door
-              </button>
-              <button onClick={() => sendChatMessage("What is your current ETA? ⏱️")}>
-                ⏱️ Check ETA
-              </button>
-              <button onClick={() => sendChatMessage("Ring bell upon arrival 🔔")}>
-                🔔 Ring bell
-              </button>
-            </div>
-
-            <form onSubmit={(e) => { e.preventDefault(); sendChatMessage(); }} className="inapp-chat-footer">
-              <input
-                type="text"
-                placeholder="Type delivery note or message..."
-                value={inputMsg}
-                onChange={(e) => setInputMsg(e.target.value)}
-              />
-              <button type="submit" disabled={!inputMsg.trim()}>Send</button>
-            </form>
-          </div>
-        </div>
-      )}
       {/* ⭐️ Post-Delivery Rating Modal (Strictly ONLY for Delivered Orders) */}
       {showRatingModal && order?.status === "Delivered" && !order?.isRated && (
         <div className="inapp-chat-overlay">
@@ -611,38 +375,6 @@ export default function TrackOrder() {
                 onClick={submitReview}
               >
                 {isSubmittingReview ? 'Submitting...' : 'Submit Review'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 🚨 Report Rider Modal */}
-      {showReportModal && (
-        <div className="inapp-chat-overlay">
-          <div className="rating-modal">
-            <div className="rating-modal-header">
-              <h3>Report an Issue</h3>
-              <button className="chat-close-btn" onClick={() => setShowReportModal(false)}>✕</button>
-            </div>
-            <div className="rating-modal-body">
-              <p>Please let us know what went wrong with <strong>{order.riderName || "your rider"}</strong></p>
-              
-              <div className="feedback-chips-section fade-in">
-                <div className="chips-grid">
-                  <button className={feedbackChip === 'Unprofessional' ? 'selected' : ''} onClick={() => setFeedbackChip('Unprofessional')}>😠 Unprofessional</button>
-                  <button className={feedbackChip === 'Not Answering' ? 'selected' : ''} onClick={() => setFeedbackChip('Not Answering')}>📵 Not Answering</button>
-                  <button className={`chip-danger ${feedbackChip === 'Safety Issue' ? 'selected' : ''}`} onClick={() => setFeedbackChip('Safety Issue')}>🛑 Safety Issue</button>
-                </div>
-              </div>
-
-              <button 
-                className="btn-submit-review" 
-                style={{ background: '#ff5a3d' }}
-                disabled={!feedbackChip || isSubmittingReview}
-                onClick={submitReport}
-              >
-                {isSubmittingReview ? 'Submitting...' : 'Submit Report'}
               </button>
             </div>
           </div>
