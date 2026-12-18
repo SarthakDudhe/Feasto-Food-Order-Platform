@@ -217,7 +217,35 @@ export default function TrackOrder() {
           {/* 🗺️ Real MapLibre Delivery Map */}
           <DeliveryMap order={order} statusIndex={currentStatusIndex} />
 
-          {/* Stepper Timeline */}
+          {/* Compact Modular Status Card (Mobile Only) */}
+          <div className="mobile-status-card">
+            <div className="mobile-status-top">
+              <div className={`mobile-status-icon ${currentStatusIndex >= 3 ? "delivered" : ""}`}>
+                {steps[currentStatusIndex]?.icon}
+              </div>
+              <div className="mobile-status-text">
+                <span className="mobile-status-stage">Step {currentStatusIndex + 1} of {steps.length}</span>
+                <h4>{steps[currentStatusIndex]?.title}</h4>
+                <p>{steps[currentStatusIndex]?.desc}</p>
+              </div>
+            </div>
+            <div className="mobile-progress-segments" aria-label="Order progress">
+              {steps.map((_, idx) => (
+                <span
+                  key={idx}
+                  className={`mobile-progress-seg ${
+                    idx < currentStatusIndex
+                      ? "completed"
+                      : idx === currentStatusIndex
+                      ? "active"
+                      : ""
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Stepper Timeline (Desktop / Tablet) */}
           <div className="stepper-timeline">
             {steps.map((step, idx) => {
               const isCompleted = currentStatusIndex >= idx;

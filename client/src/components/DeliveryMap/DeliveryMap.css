@@ -354,8 +354,16 @@
 
 /* ─── Responsive ───────────────────────────────────────────────────────────── */
 @media (max-width: 600px) {
-  .dm-map { height: 260px; }
-  .dm-info-panel { padding: 12px 14px 10px; }
-  .dm-info-chip__value { font-size: 15px; }
-  .dm-info-live { margin-left: 0; }
+  .dm-map { height: 250px; }
+  .dm-info-panel {
+    position: static;
+    padding: 12px 14px;
+    gap: 10px;
+    justify-content: space-between;
+  }
+  .dm-info-chip { padding: 0; }
+  .dm-info-chip__value { font-size: 14px; }
+  .dm-info-divider { display: none; }
+  .dm-info-live { margin-left: 0; padding: 5px 10px; }
+  .maplibregl-ctrl-attrib { margin-bottom: 6px !important; }
 }

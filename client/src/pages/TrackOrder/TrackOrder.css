@@ -243,37 +243,143 @@
   line-height: 1.4;
 }
 
+/* Mobile Compact Status Card (hidden on desktop) */
+.mobile-status-card {
+  display: none;
+}
+
 @media (max-width: 768px) {
-  .stepper-timeline {
-    flex-direction: column;
+  .track-order-page {
+    margin: 16px auto 32px;
+    padding: 0 12px;
+  }
+
+  .tracker-banner {
+    padding: 18px 16px;
+    border-radius: 14px;
+    margin-bottom: 16px;
+    gap: 12px;
     align-items: flex-start;
-    gap: 30px;
-    padding: 30px 20px;
-  }
-  
-  .step-item {
-    flex-direction: row;
-    text-align: left;
-    width: 100%;
-    opacity: 0.5;
   }
 
-  .step-icon-container {
-    width: auto;
-    margin-bottom: 0;
-    margin-right: 20px;
+  .banner-left h1 {
+    font-size: 22px;
   }
 
-  .step-connector-line {
-    width: 3px;
-    height: 100%;
-    left: 50%;
-    top: 50%;
-    transform: translateX(-50%);
+  .order-time-stamp {
+    font-size: 12px;
   }
 
-  .step-text p {
-    max-width: 100%;
+  .btn-refresh {
+    padding: 9px 12px;
+    font-size: 12px;
+    gap: 6px;
+    border-radius: 10px;
+  }
+
+  .btn-refresh span {
+    display: none;
+  }
+
+  .tracker-grid {
+    gap: 16px;
+  }
+
+  .tracker-main-card {
+    border-radius: 14px;
+  }
+
+  /* Hide verbose 4-step flow on mobile */
+  .stepper-timeline {
+    display: none;
+  }
+
+  .mobile-status-card {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 16px;
+    background: #ffffff;
+    border-top: 1px solid #f0f0f0;
+  }
+
+  .mobile-status-top {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .mobile-status-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: #fff0eb;
+    color: #ff5a3d;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .mobile-status-icon.delivered {
+    background: #ecfdf5;
+    color: #10b981;
+  }
+
+  .mobile-status-stage {
+    display: block;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #888;
+    margin-bottom: 2px;
+  }
+
+  .mobile-status-text h4 {
+    margin: 0 0 2px;
+    font-size: 16px;
+    font-weight: 800;
+    color: #222;
+  }
+
+  .mobile-status-text p {
+    margin: 0;
+    font-size: 12px;
+    color: #666;
+    line-height: 1.35;
+  }
+
+  .mobile-progress-segments {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+
+  .mobile-progress-seg {
+    height: 5px;
+    border-radius: 99px;
+    background: #eaeaea;
+    transition: background 0.3s ease;
+  }
+
+  .mobile-progress-seg.completed {
+    background: #10b981;
+  }
+
+  .mobile-progress-seg.active {
+    background: #ff5a3d;
+  }
+
+  .tracker-sidebar {
+    gap: 14px;
+  }
+
+  .receipt-paper,
+  .address-details-card,
+  .rider-profile-card {
+    padding: 16px;
+    border-radius: 14px;
   }
 }
 
