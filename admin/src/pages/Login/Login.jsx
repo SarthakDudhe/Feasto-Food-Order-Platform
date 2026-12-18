@@ -59,7 +59,7 @@ const Login = ({ setAdminToken, url }) => {
         <div className="admin-brand-header">
           <span className="admin-security-tag">🛡️ FEASTO COMMAND CENTER</span>
           <h2>Executive Admin Portal 🔒</h2>
-          <p className="admin-subtext">Authenticate credentials to manage system orders, riders, and platform operations.</p>
+          <p className="admin-subtext">Authenticate credentials to manage system orders, menu, and platform operations.</p>
         </div>
 
         {/* Live Security Guard Indicator */}

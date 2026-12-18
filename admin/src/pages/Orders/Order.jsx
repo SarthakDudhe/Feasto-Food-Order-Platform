@@ -4,6 +4,15 @@ import "./Order.css"
 import { toast } from "react-toastify"
 import { assets } from "../../assets/assets"
 
+const PREDEFINED_RIDERS = [
+  "Aarav Sharma",
+  "Rohan Verma",
+  "Vikram Singh",
+  "Kabir Patel",
+  "Arjun Mehta",
+  "Siddharth Nair",
+];
+
 const Order = ({url}) => {
   const [orders, setOrders] = useState([])
   const [searchTerm, setSearchTerm] = useState("")
@@ -13,21 +22,6 @@ const Order = ({url}) => {
   const [selectedOrderId, setSelectedOrderId] = useState(null)
   const [viewMode, setViewMode] = useState("list")
   const [checkedItems, setCheckedItems] = useState({})
-
-  const [riders, setRiders] = useState([])
-
-  const fetchRiders = async () => {
-    try {
-      const response = await axios.get(url + "/api/rider/list")
-      if (response.data.success) {
-        // Only show active riders in the assignment dropdown
-        const activeRiders = response.data.data.filter(r => r.accountStatus === "Active" || r.isVerified === true);
-        setRiders(activeRiders);
-      }
-    } catch (error) {
-      console.error("Error fetching riders", error)
-    }
-  }
 
   const fetchAllOrders = async () => {
     const response = await axios.get(url + "/api/order/list")
@@ -53,17 +47,14 @@ const Order = ({url}) => {
     }
   }
 
-  const assignRiderHandler = async (orderId, riderId) => {
-    if (!riderId) return;
-    const riderInfo = riders.find(r => r._id === riderId) || {};
+  const assignRiderHandler = async (orderId, riderName) => {
+    if (!riderName) return;
     const response = await axios.post(url + "/api/order/assign", {
       orderId,
-      riderId,
-      riderName: riderInfo.name || "",
-      riderPhone: riderInfo.phone || "",
+      riderName,
     })
     if (response.data.success) {
-      toast.success("Rider assigned successfully")
+      toast.success(`Assigned ${riderName} successfully`)
       await fetchAllOrders()
     } else {
       toast.error("Failed to assign rider")
@@ -87,11 +78,9 @@ const Order = ({url}) => {
 
   useEffect(() => {
     fetchAllOrders()
-    fetchRiders()
 
     const intervalId = setInterval(() => {
       fetchAllOrders()
-      fetchRiders()
     }, 5000);
 
     const handleAfterPrint = () => {
@@ -326,57 +315,36 @@ const Order = ({url}) => {
                   <h3>Operational Status Controls</h3>
                   <div className="control-selectors">
                     <div className="selector-group">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <label>Preparation Status</label>
-                        {selectedOrder.riderName ? (
-                          <span style={{ fontSize: '10px', color: '#047857', fontWeight: '800', background: '#ecfdf5', padding: '2px 6px', borderRadius: '4px', border: '1px solid #a7f3d0' }}>
-                            ⚡ Live Sync with Driver
-                          </span>
-                        ) : (
-                          <span style={{ fontSize: '10px', color: '#6b7280', fontWeight: '600' }}>
-                            Manual / Unassigned
-                          </span>
-                        )}
-                      </div>
+                      <label>Preparation Status</label>
                       <select onChange={(event) => statusHandler(event, selectedOrder._id)} value={selectedOrder.status}>
                         <option value="Food Processing">Food Processing (Kitchen Prep)</option>
                         <option value="Out for delivery">Out for delivery (In Transit)</option>
                         <option value="Delivered">Delivered (Handover Completed)</option>
                       </select>
-                      <span style={{ fontSize: '11px', color: '#9ca3af', marginTop: '4px', lineHeight: '1.3' }}>
-                        {selectedOrder.riderName 
-                          ? `*Automatically advances when ${selectedOrder.riderName} confirms pickup & verifies customer OTP.`
-                          : "*Auto-advances when a rider claims this dispatch. Use dropdown for manual override only."}
-                      </span>
                     </div>
 
                     <div className="selector-group">
-                      <div className="selector-label-group" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <label>Courier Rider</label>
-                        <a href="/manage-riders" className="fleet-link-small" style={{ fontSize: '11px', color: '#ff5a3d', fontWeight: 'bold', textDecoration: 'none' }}>
-                          🛵 Fleet Hub →
-                        </a>
-                      </div>
+                      <label>Delivery Rider</label>
                       <select
                         onChange={(event) => assignRiderHandler(selectedOrder._id, event.target.value)}
-                        value={selectedOrder.riderId || selectedOrder.riderName || ""}
+                        value={selectedOrder.riderName || ""}
                         className="rider-select"
                       >
-                        <option value="">-- Select Available Rider --</option>
-                        {riders.map((r) => (
-                          <option key={r._id} value={r._id}>
-                            {r.name} ({r.vehicleType || 'Scooter'}) - ⭐{r.averageRating ? r.averageRating.toFixed(1) : '5.0'}
+                        <option value="">-- Select Rider --</option>
+                        {PREDEFINED_RIDERS.map((name) => (
+                          <option key={name} value={name}>
+                            {name}
                           </option>
                         ))}
                       </select>
                       {selectedOrder.riderName ? (
                         <div className="assigned-rider-badge" style={{ marginTop: '6px', fontSize: '12px', color: '#047857', background: '#ecfdf5', padding: '6px 10px', borderRadius: '6px', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '6px', border: '1px solid #a7f3d0' }}>
                           <span>🛵</span>
-                          <span>Assigned: <strong>{selectedOrder.riderName}</strong> {selectedOrder.riderPhone ? `(${selectedOrder.riderPhone})` : ''}</span>
+                          <span>Assigned: <strong>{selectedOrder.riderName}</strong></span>
                         </div>
                       ) : (
                         <div className="unassigned-rider-badge" style={{ marginTop: '6px', fontSize: '12px', color: '#b45309', background: '#fffbeb', padding: '6px 10px', borderRadius: '6px', fontWeight: 'bold', border: '1px solid #fde68a' }}>
-                          ⚠️ Pending Dispatch (Awaiting Driver Self-Claim)
+                          ⚠️ No rider assigned yet
                         </div>
                       )}
                     </div>
