@@ -43,7 +43,7 @@ const Order = ({url}) => {
       toast.success("Order status updated")
       await fetchAllOrders()
     } else {
-      toast.error("Failed to update status")
+      toast.error(response.data.message || "Failed to update status")
     }
   }
 
@@ -57,7 +57,7 @@ const Order = ({url}) => {
       toast.success(`Assigned ${riderName} successfully`)
       await fetchAllOrders()
     } else {
-      toast.error("Failed to assign rider")
+      toast.error(response.data.message || "Failed to assign rider")
     }
   }
 
@@ -316,11 +316,20 @@ const Order = ({url}) => {
                   <div className="control-selectors">
                     <div className="selector-group">
                       <label>Preparation Status</label>
-                      <select onChange={(event) => statusHandler(event, selectedOrder._id)} value={selectedOrder.status}>
+                      <select
+                        onChange={(event) => statusHandler(event, selectedOrder._id)}
+                        value={selectedOrder.status}
+                        disabled={selectedOrder.status === "Delivered"}
+                      >
                         <option value="Food Processing">Food Processing (Kitchen Prep)</option>
                         <option value="Out for delivery">Out for delivery (In Transit)</option>
                         <option value="Delivered">Delivered (Handover Completed)</option>
                       </select>
+                      <span style={{ fontSize: '11px', color: selectedOrder.status === "Delivered" ? '#047857' : '#6b7280', marginTop: '4px', lineHeight: '1.3', fontWeight: selectedOrder.status === "Delivered" ? '600' : '400' }}>
+                        {selectedOrder.status === "Delivered"
+                          ? "🔒 Delivered — status and rider are locked."
+                          : "⚡ Auto-assigns a rider on Out for delivery & auto-delivers in ~35s."}
+                      </span>
                     </div>
 
                     <div className="selector-group">
@@ -329,6 +338,7 @@ const Order = ({url}) => {
                         onChange={(event) => assignRiderHandler(selectedOrder._id, event.target.value)}
                         value={selectedOrder.riderName || ""}
                         className="rider-select"
+                        disabled={selectedOrder.status === "Delivered"}
                       >
                         <option value="">-- Select Rider --</option>
                         {PREDEFINED_RIDERS.map((name) => (

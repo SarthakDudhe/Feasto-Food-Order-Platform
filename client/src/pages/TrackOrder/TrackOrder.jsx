@@ -69,7 +69,7 @@ export default function TrackOrder() {
     }
   };
 
-  // Poll every 10 seconds for real-time simulation
+  // Poll every 5 seconds for live status and rider assignment updates
   useEffect(() => {
     if (!token) {
       setLoading(false);
@@ -87,7 +87,7 @@ export default function TrackOrder() {
         }
         return prevOrder;
       });
-    }, 10000);
+    }, 5000);
 
     return () => clearInterval(interval);
   }, [orderId, token]);
