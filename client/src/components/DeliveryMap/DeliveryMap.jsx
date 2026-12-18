@@ -3,18 +3,21 @@ import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./DeliveryMap.css";
 import { fetchRouteWithETA } from "../../utils/routing";
+import { geocodeAddress, haversineDistanceKm } from "../../utils/geocode";
 
-// ── Feasto Kitchen: Hill Road, Bandra West, Mumbai ───────────────────────────
-const RESTAURANT = {
+// ── Feasto Primary Kitchen: Hill Road, Bandra West, Mumbai ───────────────────
+const BANDRA_KITCHEN = {
   coords: [72.8296, 19.0544],
   name: "Feasto Kitchen, Bandra",
 };
 
-// Fallback delivery point when geolocation is denied (Andheri West ~7 km away)
+// Fallback delivery point if both geocoding and geolocation fail
 const FALLBACK = {
   coords: [72.8347, 19.1136],
   label: "Andheri West, Mumbai (Demo)",
 };
+
+const DELIVERY_WINDOW_MS = 35000;
 
 // Animated dash frames for the remaining-leg line
 const DASH_SEQ = [
@@ -24,45 +27,124 @@ const DASH_SEQ = [
   [0, 2.5, 3, 1.5], [0, 3, 3, 1], [0, 3.5, 3, 0.5], [0, 4, 3, 0],
 ];
 
-// ── Layer helpers ─────────────────────────────────────────────────────────────
-function safeRemove(map, id) {
-  if (map.getLayer(id)) map.removeLayer(id);
-  if (map.getSource(id)) map.removeSource(id);
+// ── Geometry & Layer helpers ──────────────────────────────────────────────────
+function resolveKitchenForCustomer(custCoords, address) {
+  const distToBandra = haversineDistanceKm(BANDRA_KITCHEN.coords, custCoords);
+  if (distToBandra <= 25) {
+    return BANDRA_KITCHEN;
+  }
+  const cityLabel = address?.city ? `Feasto Kitchen, ${address.city}` : "Feasto Local Kitchen";
+  return {
+    coords: [custCoords[0] - 0.018, custCoords[1] - 0.015],
+    name: cityLabel,
+  };
 }
 
-function drawSolid(map, id, geojson) {
-  safeRemove(map, id + "-glow");
-  safeRemove(map, id);
-  map.addSource(id, { type: "geojson", data: geojson });
-  map.addLayer({
-    id: id + "-glow", type: "line", source: id,
-    layout: { "line-join": "round", "line-cap": "round" },
-    paint: { "line-color": "#ff5a3d", "line-width": 14, "line-opacity": 0.14, "line-blur": 8 },
-  });
-  map.addLayer({
-    id, type: "line", source: id,
-    layout: { "line-join": "round", "line-cap": "round" },
-    paint: { "line-color": "#ff5a3d", "line-width": 5, "line-opacity": 0.95 },
-  });
+function sliceRouteByProgress(routeCoords, progress) {
+  if (!routeCoords || routeCoords.length === 0) {
+    return { riderPt: [0, 0], doneCoords: [], remainingCoords: [] };
+  }
+  if (routeCoords.length === 1 || progress <= 0) {
+    return {
+      riderPt: routeCoords[0],
+      doneCoords: [routeCoords[0], routeCoords[0]],
+      remainingCoords: routeCoords,
+    };
+  }
+  if (progress >= 1) {
+    const end = routeCoords[routeCoords.length - 1];
+    return {
+      riderPt: end,
+      doneCoords: routeCoords,
+      remainingCoords: [end, end],
+    };
+  }
+
+  const segLens = [];
+  let totalLen = 0;
+  for (let i = 0; i < routeCoords.length - 1; i++) {
+    const d = haversineDistanceKm(routeCoords[i], routeCoords[i + 1]);
+    segLens.push(d);
+    totalLen += d;
+  }
+
+  if (totalLen === 0) {
+    return {
+      riderPt: routeCoords[0],
+      doneCoords: routeCoords,
+      remainingCoords: routeCoords,
+    };
+  }
+
+  const targetLen = totalLen * progress;
+  let acc = 0;
+  for (let i = 0; i < segLens.length; i++) {
+    const segLen = segLens[i];
+    if (acc + segLen >= targetLen) {
+      const ratio = segLen > 0 ? (targetLen - acc) / segLen : 0;
+      const a = routeCoords[i];
+      const b = routeCoords[i + 1];
+      const interp = [
+        a[0] + (b[0] - a[0]) * ratio,
+        a[1] + (b[1] - a[1]) * ratio,
+      ];
+      return {
+        riderPt: interp,
+        doneCoords: [...routeCoords.slice(0, i + 1), interp],
+        remainingCoords: [interp, ...routeCoords.slice(i + 1)],
+      };
+    }
+    acc += segLen;
+  }
+
+  const end = routeCoords[routeCoords.length - 1];
+  return {
+    riderPt: end,
+    doneCoords: routeCoords,
+    remainingCoords: [end, end],
+  };
 }
 
-function drawDashed(map, id, geojson) {
-  safeRemove(map, id + "-bg");
-  safeRemove(map, id);
+function toLineGeoJson(coords) {
+  return {
+    type: "Feature",
+    geometry: { type: "LineString", coordinates: coords },
+  };
+}
+
+function upsertLineLayer(map, id, geojson, isDashed) {
+  const existing = map.getSource(id);
+  if (existing) {
+    existing.setData(geojson);
+    return;
+  }
   map.addSource(id, { type: "geojson", data: geojson });
-  map.addLayer({
-    id: id + "-bg", type: "line", source: id,
-    layout: { "line-join": "round", "line-cap": "round" },
-    paint: { "line-color": "#c8b4ab", "line-width": 5, "line-opacity": 0.3 },
-  });
-  map.addLayer({
-    id, type: "line", source: id,
-    layout: { "line-join": "round", "line-cap": "round" },
-    paint: {
-      "line-color": "#ff5a3d", "line-width": 4,
-      "line-opacity": 0.85, "line-dasharray": DASH_SEQ[0],
-    },
-  });
+  if (isDashed) {
+    map.addLayer({
+      id: id + "-bg", type: "line", source: id,
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": "#c8b4ab", "line-width": 5, "line-opacity": 0.3 },
+    });
+    map.addLayer({
+      id, type: "line", source: id,
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: {
+        "line-color": "#ff5a3d", "line-width": 4,
+        "line-opacity": 0.85, "line-dasharray": DASH_SEQ[0],
+      },
+    });
+  } else {
+    map.addLayer({
+      id: id + "-glow", type: "line", source: id,
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": "#ff5a3d", "line-width": 14, "line-opacity": 0.14, "line-blur": 8 },
+    });
+    map.addLayer({
+      id, type: "line", source: id,
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": "#ff5a3d", "line-width": 5, "line-opacity": 0.95 },
+    });
+  }
 }
 
 function mkMarkerEl(emoji, label, cls) {
@@ -91,28 +173,26 @@ function getLocation() {
 // ─────────────────────────────────────────────────────────────────────────────
 export default function DeliveryMap({ order, statusIndex }) {
   const mapContainer = useRef(null);
-  const mapRef       = useRef(null);
-  const markersRef   = useRef([]);
-  const rafRef       = useRef(null);
-  const dashIdx      = useRef(0);
+  const mapRef = useRef(null);
+  const staticMarkersRef = useRef([]);
+  const riderMarkerRef = useRef(null);
+  const rafRef = useRef(null);
+  const dashIdx = useRef(0);
 
-  // UI state
-  const [mapReady,  setMapReady]  = useState(false);
-  const [phase,     setPhase]     = useState("loading"); // requesting | loading | done
-  const [routeInfo, setRouteInfo] = useState(null);   // { etaMinutes, distanceKm, isFallback }
+  const [mapReady, setMapReady] = useState(false);
+  const [phase, setPhase] = useState("loading"); // requesting | loading | done
+  const [locData, setLocData] = useState(null);  // { coords, label, source }
+  const [routeData, setRouteData] = useState(null); // { kitchen, coords, totalDistanceKm, totalEtaMin }
+  const [liveProgress, setLiveProgress] = useState(0);
 
-  // Single atomic location object — prevents race conditions
-  // Shape: { coords:[lng,lat], isFallback:boolean } | null
-  const [locData, setLocData] = useState({ coords: FALLBACK.coords, isFallback: true });
-
-  // Stable primitives — prevent draw effect from re-running on every server poll
-  const orderId   = order._id;
-  const riderLat  = order.riderLat  ?? null;
-  const riderLng  = order.riderLng  ?? null;
-  const riderName = order.riderName ?? "";
+  const orderId = order._id;
+  const riderName = order.riderName || "";
+  const outForDeliveryAt = order.outForDeliveryAt || order.riderUpdatedAt || null;
+  const addressKey = JSON.stringify(order.address || {});
 
   // ── Animate dashes on remaining-leg layer ──────────────────────────────────
   const animateDash = useCallback((map, layerId) => {
+    cancelAnimationFrame(rafRef.current);
     const tick = (ts) => {
       const i = Math.floor(ts / 60) % DASH_SEQ.length;
       if (i !== dashIdx.current) {
@@ -128,16 +208,16 @@ export default function DeliveryMap({ order, statusIndex }) {
     rafRef.current = requestAnimationFrame(tick);
   }, []);
 
-  // ── Mount MapLibre, centered on Bandra ────────────────────────────────────
+  // ── Mount MapLibre ─────────────────────────────────────────────────────────
   useEffect(() => {
     if (mapRef.current) return;
 
     const map = new maplibregl.Map({
       container: mapContainer.current,
       style: "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",
-      center: RESTAURANT.coords,
-      zoom: 14,
-      minZoom: 12,
+      center: BANDRA_KITCHEN.coords,
+      zoom: 13,
+      minZoom: 10,
       maxZoom: 18,
       attributionControl: false,
       pitchWithRotate: false,
@@ -158,102 +238,175 @@ export default function DeliveryMap({ order, statusIndex }) {
     };
   }, []);
 
-  // ── Location button handlers ───────────────────────────────────────────────
-  const handleShare = useCallback(async () => {
+  // ── Geocode customer's provided order.address automatically ──────────────────
+  useEffect(() => {
+    let cancelled = false;
+    const resolveAddress = async () => {
+      setPhase("loading");
+      const coords = await geocodeAddress(order.address, order.address?.country || "India");
+      if (cancelled) return;
+      if (coords) {
+        const labelParts = [order.address?.street, order.address?.city].filter(Boolean);
+        setLocData({
+          coords,
+          label: labelParts.join(", ") || "Delivery Address",
+          source: "address",
+        });
+      } else {
+        setLocData({
+          coords: FALLBACK.coords,
+          label: FALLBACK.label,
+          source: "fallback",
+        });
+      }
+    };
+    resolveAddress();
+    return () => { cancelled = true; };
+  }, [orderId, addressKey]);
+
+  // ── Optional GPS override button handler ───────────────────────────────────
+  const handleShareGps = useCallback(async () => {
     setPhase("requesting");
     const coords = await getLocation();
-    setLocData({ coords: coords ?? FALLBACK.coords, isFallback: !coords });
+    if (coords) {
+      setLocData({ coords, label: "Your GPS Location", source: "gps" });
+    }
     setPhase("loading");
   }, []);
 
-  const handleDemo = useCallback(() => {
-    setLocData({ coords: FALLBACK.coords, isFallback: true });
-    setPhase("loading");
-  }, []);
-
-  // ── Draw markers + routes when location and map are both ready ─────────────
+  // ── Fetch full route once map and customer address coords are ready ────────
   useEffect(() => {
     if (!mapReady || !locData || !mapRef.current) return;
+    let cancelled = false;
 
     const map = mapRef.current;
     const custCoords = locData.coords;
-    const isFallback = locData.isFallback;
+    const kitchen = resolveKitchenForCustomer(custCoords, order.address);
 
-    // Cleanup previous draw
-    cancelAnimationFrame(rafRef.current);
-    markersRef.current.forEach((m) => m.remove());
-    markersRef.current = [];
-    setRouteInfo(null);
+    staticMarkersRef.current.forEach((m) => m.remove());
+    staticMarkersRef.current = [];
 
-    // Rider position: admin-set GPS or 42% along restaurant→customer path
-    const riderPt = (riderLat && riderLng)
-      ? [riderLng, riderLat]
-      : [
-          RESTAURANT.coords[0] + (custCoords[0] - RESTAURANT.coords[0]) * 0.42,
-          RESTAURANT.coords[1] + (custCoords[1] - RESTAURANT.coords[1]) * 0.42,
-        ];
-
-    // Place markers
-    const m1 = new maplibregl.Marker({
-      element: mkMarkerEl("🍴", RESTAURANT.name, "restaurant"),
+    const mKitchen = new maplibregl.Marker({
+      element: mkMarkerEl("🍴", kitchen.name, "restaurant"),
       anchor: "bottom",
-    }).setLngLat(RESTAURANT.coords).addTo(map);
+    }).setLngLat(kitchen.coords).addTo(map);
 
-    const m2 = new maplibregl.Marker({
-      element: mkMarkerEl("🛵", riderName || "Your Rider", "rider"),
-      anchor: "bottom",
-    }).setLngLat(riderPt).addTo(map);
-
-    const m3 = new maplibregl.Marker({
-      element: mkMarkerEl("📍", isFallback ? "Demo Location" : "Your Location", "customer"),
+    const mCustomer = new maplibregl.Marker({
+      element: mkMarkerEl("📍", locData.label, "customer"),
       anchor: "bottom",
     }).setLngLat(custCoords).addTo(map);
 
-    markersRef.current = [m1, m2, m3];
+    staticMarkersRef.current = [mKitchen, mCustomer];
 
-    // Fetch route segments
-    const draw = async () => {
-      const [seg1, seg2] = await Promise.all([
-        fetchRouteWithETA(RESTAURANT.coords, riderPt),
-        fetchRouteWithETA(riderPt, custCoords),
-      ]);
+    const loadRoute = async () => {
+      const res = await fetchRouteWithETA(kitchen.coords, custCoords);
+      if (cancelled || !mapRef.current) return;
 
-      if (!mapRef.current) return; // unmounted during fetch
+      const coords = res.geometry?.coordinates?.length
+        ? res.geometry.coordinates
+        : [kitchen.coords, custCoords];
 
-      if (seg1.geometry) drawSolid(map, "seg-done", seg1.geometry);
-      if (seg2.geometry) {
-        drawDashed(map, "seg-left", seg2.geometry);
-        animateDash(map, "seg-left");
-      }
-      if (seg2.eta) setRouteInfo({ ...seg2.eta, isFallback });
-
-      // Fit camera to show all 3 pins at street level
-      const bounds = new maplibregl.LngLatBounds();
-      [RESTAURANT.coords, riderPt, custCoords].forEach((c) => bounds.extend(c));
-      map.fitBounds(bounds, {
-        padding: { top: 70, bottom: 130, left: 60, right: 60 },
-        minZoom: 13,
-        maxZoom: 16,
-        duration: 1400,
-        easing: (t) => t * (2 - t),
+      setRouteData({
+        kitchen,
+        coords,
+        totalDistanceKm: res.eta.distanceKm,
+        totalEtaMin: res.eta.etaMinutes,
       });
 
+      const bounds = new maplibregl.LngLatBounds();
+      coords.forEach((c) => bounds.extend(c));
+      map.fitBounds(bounds, {
+        padding: { top: 75, bottom: 135, left: 60, right: 60 },
+        minZoom: 11,
+        maxZoom: 16,
+        duration: 1200,
+      });
+
+      animateDash(map, "seg-left");
       setPhase("done");
     };
 
-    draw();
+    loadRoute();
+    return () => { cancelled = true; };
+  }, [mapReady, locData, animateDash]);
 
-  // Stable primitives prevent re-running on every server poll
-  }, [mapReady, locData, riderLat, riderLng, riderName, orderId, animateDash]);
+  // ── Track live delivery progress (0 at Kitchen -> 0..1 in transit -> 1 Delivered)
+  useEffect(() => {
+    if (statusIndex >= 3) {
+      setLiveProgress(1);
+      return;
+    }
+    if (statusIndex < 2) {
+      setLiveProgress(0);
+      return;
+    }
+
+    const computeProgress = () => {
+      const startMs = outForDeliveryAt ? new Date(outForDeliveryAt).getTime() : Date.now();
+      const elapsed = Math.max(0, Date.now() - startMs);
+      return Math.min(0.96, Math.max(0.06, elapsed / DELIVERY_WINDOW_MS));
+    };
+
+    setLiveProgress(computeProgress());
+    const timer = setInterval(() => {
+      setLiveProgress(computeProgress());
+    }, 500);
+
+    return () => clearInterval(timer);
+  }, [statusIndex, outForDeliveryAt]);
+
+  // ── Update rider marker + completed/remaining route layers on progress/status
+  useEffect(() => {
+    if (!mapReady || !routeData || !mapRef.current) return;
+
+    const map = mapRef.current;
+    const { riderPt, doneCoords, remainingCoords } = sliceRouteByProgress(
+      routeData.coords,
+      liveProgress
+    );
+
+    upsertLineLayer(map, "seg-done", toLineGeoJson(doneCoords), false);
+    upsertLineLayer(map, "seg-left", toLineGeoJson(remainingCoords), true);
+
+    if (riderMarkerRef.current) {
+      riderMarkerRef.current.remove();
+      riderMarkerRef.current = null;
+    }
+
+    let markerCoords = riderPt;
+    let emoji = "🛵";
+    let label = riderName || "Your Rider";
+
+    if (statusIndex < 2) {
+      label = riderName ? `${riderName} (At Kitchen)` : "At Kitchen";
+    } else if (statusIndex >= 3) {
+      emoji = "✅";
+      label = riderName ? `${riderName} • Delivered` : "Rider Delivered";
+      // Slight offset so both Customer Address pin and Delivered Rider pin stay readable
+      markerCoords = [riderPt[0] + 0.00035, riderPt[1] + 0.0002];
+    }
+
+    riderMarkerRef.current = new maplibregl.Marker({
+      element: mkMarkerEl(emoji, label, "rider"),
+      anchor: "bottom",
+    }).setLngLat(markerCoords).addTo(map);
+  }, [mapReady, routeData, liveProgress, statusIndex, riderName]);
+
+  const totalKm = routeData?.totalDistanceKm ?? 0;
+  const coveredKm = Math.round(totalKm * liveProgress * 10) / 10;
+  const remainingKm = Math.max(0, Math.round((totalKm - coveredKm) * 10) / 10);
+  const remainingEta = statusIndex === 2
+    ? Math.max(1, Math.ceil((routeData?.totalEtaMin || 10) * (1 - liveProgress)))
+    : (routeData?.totalEtaMin || 10);
 
   // ─────────────────────────────────────────────────────────────────────────
   return (
     <div className="dm-wrapper">
 
-      {/* Optional: A small floating button to request real GPS if currently using fallback */}
-      {phase === "done" && locData?.isFallback && (
-        <button 
-          onClick={handleShare}
+      {/* Optional button to switch to live browser GPS if user prefers */}
+      {phase === "done" && locData?.source !== "gps" && (
+        <button
+          onClick={handleShareGps}
           style={{
             position: 'absolute', top: 10, right: 10, zIndex: 30,
             background: 'white', border: 'none', padding: '8px 12px',
@@ -273,7 +426,7 @@ export default function DeliveryMap({ order, statusIndex }) {
           <span>
             {phase === "requesting"
               ? "Waiting for location permission…"
-              : "Plotting delivery route from Bandra…"}
+              : `Locating ${order.address?.city || "delivery address"} & plotting route…`}
           </span>
         </div>
       )}
@@ -286,46 +439,73 @@ export default function DeliveryMap({ order, statusIndex }) {
       />
 
       {/* Info panel */}
-      {routeInfo && phase === "done" && (
+      {routeData && phase === "done" && (
         <div className="dm-info-panel">
           {statusIndex >= 3 ? (
             <div className="dm-info-delivered">
               <span className="dm-info-delivered__icon">✅</span>
               <div>
-                <p className="dm-info-delivered__title">Order Delivered!</p>
-                <p className="dm-info-delivered__sub">Enjoy your meal 🎉</p>
+                <p className="dm-info-delivered__title">
+                  {riderName ? `${riderName} delivered your order!` : "Rider Delivered Your Order!"}
+                </p>
+                <p className="dm-info-delivered__sub">
+                  Covered {totalKm} km to {locData?.label} • Enjoy your meal 🎉
+                </p>
               </div>
             </div>
+          ) : statusIndex === 2 ? (
+            <>
+              <div className="dm-info-chip dm-info-chip--dist">
+                <span className="dm-info-chip__icon">🛵</span>
+                <div>
+                  <p className="dm-info-chip__value">{coveredKm} / {totalKm} km</p>
+                  <p className="dm-info-chip__label">Distance covered</p>
+                </div>
+              </div>
+              <div className="dm-info-divider" />
+              <div className="dm-info-chip dm-info-chip--eta">
+                <span className="dm-info-chip__icon">⏱️</span>
+                <div>
+                  <p className="dm-info-chip__value">{remainingKm} km (~{remainingEta} min)</p>
+                  <p className="dm-info-chip__label">Remaining to door</p>
+                </div>
+              </div>
+              <div className="dm-info-divider" />
+              <div className="dm-info-live">
+                <span className="dm-info-live__dot" />
+                <span className="dm-info-live__text">OUT FOR DELIVERY</span>
+              </div>
+            </>
           ) : (
             <>
               <div className="dm-info-chip dm-info-chip--eta">
                 <span className="dm-info-chip__icon">⏱️</span>
                 <div>
-                  <p className="dm-info-chip__value">~{routeInfo.etaMinutes} min</p>
-                  <p className="dm-info-chip__label">Estimated arrival</p>
+                  <p className="dm-info-chip__value">~{routeData.totalEtaMin} min</p>
+                  <p className="dm-info-chip__label">Estimated delivery</p>
                 </div>
               </div>
               <div className="dm-info-divider" />
               <div className="dm-info-chip dm-info-chip--dist">
                 <span className="dm-info-chip__icon">📍</span>
                 <div>
-                  <p className="dm-info-chip__value">{routeInfo.distanceKm} km</p>
-                  <p className="dm-info-chip__label">Distance remaining</p>
+                  <p className="dm-info-chip__value">{totalKm} km</p>
+                  <p className="dm-info-chip__label">Route distance</p>
                 </div>
               </div>
               <div className="dm-info-divider" />
               <div className="dm-info-live">
                 <span className="dm-info-live__dot" />
-                <span className="dm-info-live__text">LIVE</span>
+                <span className="dm-info-live__text">PREPARING</span>
               </div>
             </>
           )}
           <div className="dm-info-legend">
-            {routeInfo.isFallback && (
+            {locData?.source === "fallback" && (
               <span className="dm-info-fallback">📌 {FALLBACK.label}</span>
             )}
             <span className="dm-legend-dot dm-legend-dot--done" />
-            <span>Completed</span>
+            <span>Covered</span>
             <span className="dm-legend-dot dm-legend-dot--remaining" />
             <span>Remaining</span>
           </div>
