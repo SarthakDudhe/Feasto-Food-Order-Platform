@@ -881,6 +881,92 @@
   }
 }
 
+@media (max-width: 640px) {
+  .order.add {
+    padding: 4px 0 16px;
+  }
+
+  .order-control-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-top: 14px;
+  }
+
+  .search-box-wrapper {
+    min-width: 0;
+    width: 100%;
+    height: 44px;
+  }
+
+  .sort-box-wrapper {
+    width: 100%;
+    height: 44px;
+    justify-content: space-between;
+  }
+
+  .status-tabs-container {
+    margin: 14px 0 16px;
+    gap: 8px;
+  }
+
+  .status-tab {
+    padding: 8px 14px;
+    font-size: 12px;
+  }
+
+  .orders-split-container {
+    margin-top: 14px;
+    min-height: auto;
+    gap: 16px;
+  }
+
+  .orders-sidebar-list {
+    padding: 12px;
+    border-radius: 18px;
+    max-height: 70vh;
+  }
+
+  .orders-main-inspector {
+    padding: 16px;
+    border-radius: 18px;
+  }
+
+  .inspector-title-row {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .inspector-title-row h2 {
+    font-size: 20px;
+  }
+
+  .inspector-id {
+    word-break: break-all;
+  }
+
+  .inspector-date-amount {
+    text-align: left;
+  }
+
+  .inspector-amount {
+    font-size: 22px;
+  }
+
+  .inspector-block {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .checklist-items-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .print-kot-btn {
+    width: 100%;
+  }
+}
+
 /* Screen hidden KOT Receipt container */
 .kot-print-receipt {
   display: none;

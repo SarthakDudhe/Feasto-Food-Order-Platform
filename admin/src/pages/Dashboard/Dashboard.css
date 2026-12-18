@@ -291,3 +291,52 @@
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 640px) {
+  .dashboard {
+    padding: 4px 0 28px;
+  }
+
+  .stats-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin-top: 16px;
+  }
+
+  .stat-card {
+    padding: 14px 16px;
+    gap: 14px;
+  }
+
+  .stat-icon-wrapper {
+    width: 42px;
+    height: 42px;
+    font-size: 18px;
+  }
+
+  .stat-value {
+    font-size: 20px;
+  }
+
+  .dashboard-charts-row {
+    gap: 16px;
+    margin-top: 16px;
+  }
+
+  .chart-card-wrapper,
+  .recent-orders-card {
+    padding: 16px;
+    border-radius: 18px;
+  }
+
+  .recent-orders-card {
+    margin-top: 16px;
+  }
+
+  .recent-orders-table th,
+  .recent-orders-table td {
+    padding: 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
