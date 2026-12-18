@@ -24,6 +24,8 @@ const orderSchema = new mongoose.Schema({
 
   // Timestamp of the last location update
   riderUpdatedAt:   { type: Date,    default: null },
+  outForDeliveryAt: { type: Date,    default: null },
+  deliveredAt:      { type: Date,    default: null },
 
   // ── Order Rating ─────────────────────────────────────────────────────
   riderRating:      { type: Number,  default: 0 },

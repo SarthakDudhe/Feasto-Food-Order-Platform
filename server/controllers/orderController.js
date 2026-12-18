@@ -5,6 +5,80 @@ import { getCouponDiscount } from "../utils/coupons.js";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY)
 
+const PREDEFINED_RIDERS = [
+  "Aarav Sharma",
+  "Rohan Verma",
+  "Vikram Singh",
+  "Kabir Patel",
+  "Arjun Mehta",
+  "Siddharth Nair",
+];
+
+const pickRandomRider = () =>
+  PREDEFINED_RIDERS[Math.floor(Math.random() * PREDEFINED_RIDERS.length)];
+
+const AUTO_DISPATCH_MS = (Number(process.env.AUTO_DISPATCH_SECONDS) || 25) * 1000;
+const AUTO_DELIVER_MS = (Number(process.env.AUTO_DELIVER_SECONDS) || 35) * 1000;
+
+/**
+ * Automatically advances active paid orders:
+ * - Food Processing -> Out for delivery (with auto-assigned rider) after AUTO_DISPATCH_MS
+ * - Out for delivery -> Delivered after AUTO_DELIVER_MS (30-40s default: 35s)
+ */
+const syncSingleOrderLifecycle = async (order) => {
+  if (!order || order.status === "Delivered") return order;
+
+  const now = Date.now();
+  let changed = false;
+
+  if (order.status === "Food Processing" && order.payment) {
+    const baseTime = new Date(order.date || now).getTime();
+    if (now - baseTime >= AUTO_DISPATCH_MS) {
+      order.status = "Out for delivery";
+      if (!order.riderName) {
+        order.riderName = pickRandomRider();
+      }
+      order.outForDeliveryAt = order.outForDeliveryAt || new Date();
+      order.riderUpdatedAt = new Date();
+      changed = true;
+    }
+  }
+
+  if (order.status === "Out for delivery") {
+    if (!order.riderName) {
+      order.riderName = pickRandomRider();
+      changed = true;
+    }
+    if (!order.outForDeliveryAt) {
+      order.outForDeliveryAt = order.riderUpdatedAt || new Date();
+      changed = true;
+    }
+
+    const dispatchTime = new Date(order.outForDeliveryAt).getTime();
+    if (now - dispatchTime >= AUTO_DELIVER_MS) {
+      order.status = "Delivered";
+      order.deliveredAt = new Date();
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    await order.save();
+  }
+  return order;
+};
+
+const syncAllActiveOrders = async () => {
+  try {
+    const activeOrders = await orderModel.find({
+      status: { $in: ["Food Processing", "Out for delivery"] },
+    });
+    await Promise.all(activeOrders.map((order) => syncSingleOrderLifecycle(order)));
+  } catch (error) {
+    console.error("Error syncing order lifecycle:", error.message);
+  }
+};
+
 
 //Placing user Order from frontend
 const placeOrder = async (req,res) => {
@@ -89,7 +163,7 @@ const verifyOrder = async (req,res) => {
      const{orderId,success}=req.body;
     try {
        if (success == "true") {
-        await orderModel.findByIdAndUpdate(orderId,{payment:true});
+        await orderModel.findByIdAndUpdate(orderId,{payment:true, date: new Date()});
         res.json({success:true,message:"Paid"})
        }
        else{
@@ -108,6 +182,7 @@ const verifyOrder = async (req,res) => {
 const userOrders = async (req,res) => {
     try {
         const orders = await orderModel.find({userId:req.body.userId})
+        await Promise.all(orders.map((o) => syncSingleOrderLifecycle(o)));
         res.json({success:true,data:orders})
     } catch (error) {
     console.log(error.message)
@@ -119,6 +194,7 @@ const userOrders = async (req,res) => {
 const listOrders = async (req,res) => {
     try {
      const orders = await orderModel.find({})
+     await Promise.all(orders.map((o) => syncSingleOrderLifecycle(o)));
     res.json({success:true,data:orders})    
     } catch (error) {
           console.log(error.message)
@@ -131,7 +207,30 @@ const listOrders = async (req,res) => {
 const updateStatus = async(req,res)=>{
     try {
         const { orderId, status } = req.body;
-        const order = await orderModel.findByIdAndUpdate(orderId, { status }, { new: true });
+        const existingOrder = await orderModel.findById(orderId);
+        if (!existingOrder) {
+          return res.json({success:false,message:"Order not found"});
+        }
+
+        if (existingOrder.status === "Delivered") {
+          return res.json({success:false,message:"Delivered orders are locked and cannot be modified"});
+        }
+
+        const updatePayload = { status };
+        if (status === "Out for delivery") {
+          if (!existingOrder.riderName) {
+            updatePayload.riderName = pickRandomRider();
+          }
+          updatePayload.outForDeliveryAt = existingOrder.outForDeliveryAt || new Date();
+          updatePayload.riderUpdatedAt = new Date();
+        } else if (status === "Delivered") {
+          if (!existingOrder.riderName) {
+            updatePayload.riderName = pickRandomRider();
+          }
+          updatePayload.deliveredAt = new Date();
+        }
+
+        const order = await orderModel.findByIdAndUpdate(orderId, updatePayload, { new: true });
 
         res.json({success:true,message:"Status Updated Successfully", data: order});
     } catch (error) {
@@ -152,6 +251,8 @@ const getOrderDetail = async (req, res) => {
     if (!order) {
       return res.json({ success: false, message: "Order not found" });
     }
+
+    await syncSingleOrderLifecycle(order);
 
     res.json({ success: true, data: order });
   } catch (error) {
@@ -241,10 +342,24 @@ const assignRider = async (req, res) => {
       return res.json({ success: false, message: "orderId and riderName are required" });
     }
 
+    const existingOrder = await orderModel.findById(orderId);
+    if (!existingOrder) {
+      return res.json({ success: false, message: "Order not found" });
+    }
+
+    if (existingOrder.status === "Delivered") {
+      return res.json({ success: false, message: "Delivered orders are locked and cannot be modified" });
+    }
+
     const updatePayload = {
       riderName,
       riderUpdatedAt: new Date(),
     };
+
+    if (existingOrder.status === "Food Processing") {
+      updatePayload.status = "Out for delivery";
+      updatePayload.outForDeliveryAt = existingOrder.outForDeliveryAt || new Date();
+    }
 
     // Only update coordinates if both are provided and are valid numbers
     if (riderLat !== undefined && riderLng !== undefined &&
@@ -254,10 +369,6 @@ const assignRider = async (req, res) => {
     }
 
     const order = await orderModel.findByIdAndUpdate(orderId, updatePayload, { new: true });
-
-    if (!order) {
-      return res.json({ success: false, message: "Order not found" });
-    }
 
     res.json({ success: true, message: "Rider assigned successfully", data: order });
   } catch (error) {
@@ -294,4 +405,4 @@ const submitRiderReview = async (req, res) => {
   }
 }
 
-export {placeOrder,verifyOrder,userOrders,listOrders,updateStatus,getOrderDetail,getOrderAnalytics,assignRider,submitRiderReview}
+export {placeOrder,verifyOrder,userOrders,listOrders,updateStatus,getOrderDetail,getOrderAnalytics,assignRider,submitRiderReview,syncAllActiveOrders}

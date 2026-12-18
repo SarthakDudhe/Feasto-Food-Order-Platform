@@ -7,6 +7,7 @@ import userRouter from "./routes/userRoute.js";
 import cartRouter from "./routes/cartRoute.js";
 import orderRouter from "./routes/orderRoute.js";
 import AIrouter from "./routes/aiRoute.js";
+import { syncAllActiveOrders } from "./controllers/orderController.js";
 
 //app configs
 const app = express()
@@ -18,6 +19,11 @@ app.use(cors())
 
 //DB connection
 Connectdb();
+
+// Background lifecycle check for automatic Out for delivery -> Delivered transitions
+setInterval(() => {
+  syncAllActiveOrders();
+}, 5000);
 
 //api endpoints
 app.use("/api/food", FoodRouter)
